@@ -1,0 +1,397 @@
+#include <GL/freeglut.h>
+#include <cmath>
+#include <iostream>
+
+using namespace std;
+
+const float PI = 3.14159265358979323846f;
+
+// Window size
+int windowWidth = 1000;
+int windowHeight = 700;
+
+// Main character cube position
+float charX = 0.0f;
+float charY = 0.5f;
+float charZ = 0.0f;
+
+// Movement speed
+float moveSpeed = 0.3f;
+
+// Camera rotation
+float yawAngle = 0.0f;     // Left-right rotation
+float pitchAngle = 0.0f;   // Up-down rotation
+
+// Mouse control
+int lastMouseX = windowWidth / 2;
+int lastMouseY = windowHeight / 2;
+bool firstMouse = true;
+
+// Camera mode
+// true  = camera placed at the center of character cube
+// false = camera placed behind the character cube
+bool firstPersonCamera = false;
+
+// Fixed cube position
+float fixedCubeX = 4.0f;
+float fixedCubeY = 0.5f;
+float fixedCubeZ = -8.0f;
+
+float toRadian(float degree)
+{
+    return degree * PI / 180.0f;
+}
+
+void drawText(float x, float y, float z, const char* text)
+{
+    glRasterPos3f(x, y, z);
+
+    for (int i = 0; text[i] != '\0'; i++)
+    {
+        glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, text[i]);
+    }
+}
+
+void drawAxes()
+{
+    glLineWidth(3.0f);
+
+    glBegin(GL_LINES);
+
+    // X-axis
+    glColor3f(1.0f, 0.0f, 0.0f);
+    glVertex3f(-20.0f, 0.0f, 0.0f);
+    glVertex3f(20.0f, 0.0f, 0.0f);
+
+    // Y-axis
+    glColor3f(0.0f, 1.0f, 0.0f);
+    glVertex3f(0.0f, -1.0f, 0.0f);
+    glVertex3f(0.0f, 10.0f, 0.0f);
+
+    // Z-axis
+    glColor3f(0.0f, 0.0f, 1.0f);
+    glVertex3f(0.0f, 0.0f, -20.0f);
+    glVertex3f(0.0f, 0.0f, 20.0f);
+
+    glEnd();
+
+    glColor3f(1.0f, 1.0f, 1.0f);
+    drawText(20.5f, 0.0f, 0.0f, "X");
+    drawText(0.0f, 10.5f, 0.0f, "Y");
+    drawText(0.0f, 0.0f, 20.5f, "Z");
+}
+
+void drawGrid()
+{
+    glColor3f(0.35f, 0.35f, 0.35f);
+    glLineWidth(1.0f);
+
+    glBegin(GL_LINES);
+
+    for (int i = -20; i <= 20; i++)
+    {
+        // Lines parallel to Z-axis
+        glVertex3f((float)i, 0.0f, -20.0f);
+        glVertex3f((float)i, 0.0f, 20.0f);
+
+        // Lines parallel to X-axis
+        glVertex3f(-20.0f, 0.0f, (float)i);
+        glVertex3f(20.0f, 0.0f, (float)i);
+    }
+
+    glEnd();
+}
+
+void drawCube(float x, float y, float z, float size,
+              float r, float g, float b, float alpha = 1.0f)
+{
+    glPushMatrix();
+
+    glTranslatef(x, y, z);
+
+    if (alpha < 1.0f)
+    {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+        // Prevent transparent object from blocking objects behind it
+        glDepthMask(GL_FALSE);
+    }
+
+    glColor4f(r, g, b, alpha);
+    glutSolidCube(size);
+
+    if (alpha < 1.0f)
+    {
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
+
+    // Cube border
+    glColor3f(0.0f, 0.0f, 0.0f);
+    glutWireCube(size + 0.01f);
+
+    glPopMatrix();
+}
+
+void setupCamera()
+{
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    float yawRad = toRadian(yawAngle);
+    float pitchRad = toRadian(pitchAngle);
+
+    // Direction vector calculated from yaw and pitch
+    float dirX = sin(yawRad) * cos(pitchRad);
+    float dirY = sin(pitchRad);
+    float dirZ = -cos(yawRad) * cos(pitchRad);
+
+    float camX, camY, camZ;
+    float lookX, lookY, lookZ;
+
+    if (firstPersonCamera)
+    {
+        // Camera placed at the center of the character cube
+        camX = charX;
+        camY = charY;
+        camZ = charZ;
+
+        lookX = camX + dirX;
+        lookY = camY + dirY;
+        lookZ = camZ + dirZ;
+    }
+    else
+    {
+        // Camera placed behind the character cube
+        float distanceBehind = 6.0f;
+        float heightAbove = 3.0f;
+
+        camX = charX - dirX * distanceBehind;
+        camY = charY + heightAbove;
+        camZ = charZ - dirZ * distanceBehind;
+
+        lookX = charX;
+        lookY = charY + 0.5f;
+        lookZ = charZ;
+    }
+
+    gluLookAt(
+        camX, camY, camZ,
+        lookX, lookY, lookZ,
+        0.0f, 1.0f, 0.0f
+    );
+}
+
+void display()
+{
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    setupCamera();
+
+    drawGrid();
+    drawAxes();
+
+    // Fixed cube
+    drawCube(fixedCubeX, fixedCubeY, fixedCubeZ,
+             2.0f,
+             0.8f, 0.2f, 0.2f,
+             1.0f);
+
+    glColor3f(1.0f, 1.0f, 1.0f);
+    drawText(fixedCubeX - 1.3f, fixedCubeY + 1.5f, fixedCubeZ, "Fixed Cube");
+
+    // Main character cube
+    if (firstPersonCamera)
+    {
+        // Transparent character cube when camera is inside/at center
+        drawCube(charX, charY, charZ,
+                 1.0f,
+                 0.2f, 0.7f, 1.0f,
+                 0.25f);
+    }
+    else
+    {
+        // Solid character cube in third-person mode
+        drawCube(charX, charY, charZ,
+                 1.0f,
+                 0.2f, 0.7f, 1.0f,
+                 1.0f);
+    }
+
+    glColor3f(1.0f, 1.0f, 1.0f);
+    drawText(charX - 1.5f, charY + 1.0f, charZ, "Main Character");
+
+    if (firstPersonCamera)
+        drawText(charX - 2.0f, charY + 2.0f, charZ, "Camera Mode: First Person");
+    else
+        drawText(charX - 2.0f, charY + 2.0f, charZ, "Camera Mode: Third Person");
+
+    glutSwapBuffers();
+}
+
+void reshape(int width, int height)
+{
+    if (height == 0)
+        height = 1;
+
+    windowWidth = width;
+    windowHeight = height;
+
+    glViewport(0, 0, width, height);
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+
+    gluPerspective(
+        60.0,
+        (float)width / (float)height,
+        0.1,
+        100.0
+    );
+
+    glMatrixMode(GL_MODELVIEW);
+}
+
+void specialKey(int key, int x, int y)
+{
+    float yawRad = toRadian(yawAngle);
+
+    // Forward direction based on current camera yaw
+    float forwardX = sin(yawRad);
+    float forwardZ = -cos(yawRad);
+
+    // Right direction based on current camera yaw
+    float rightX = cos(yawRad);
+    float rightZ = sin(yawRad);
+
+    switch (key)
+    {
+    case GLUT_KEY_UP:
+        charX += forwardX * moveSpeed;
+        charZ += forwardZ * moveSpeed;
+        break;
+
+    case GLUT_KEY_DOWN:
+        charX -= forwardX * moveSpeed;
+        charZ -= forwardZ * moveSpeed;
+        break;
+
+    case GLUT_KEY_LEFT:
+        charX -= rightX * moveSpeed;
+        charZ -= rightZ * moveSpeed;
+        break;
+
+    case GLUT_KEY_RIGHT:
+        charX += rightX * moveSpeed;
+        charZ += rightZ * moveSpeed;
+        break;
+
+    case GLUT_KEY_PAGE_UP:
+        charY += moveSpeed;
+        break;
+
+    case GLUT_KEY_PAGE_DOWN:
+        charY -= moveSpeed;
+
+        if (charY < 0.5f)
+            charY = 0.5f;
+
+        break;
+    }
+
+    glutPostRedisplay();
+}
+
+void keyboard(unsigned char key, int x, int y)
+{
+    switch (key)
+    {
+    case 'c':
+    case 'C':
+        firstPersonCamera = !firstPersonCamera;
+        break;
+
+    case 27:
+        exit(0);
+        break;
+    }
+
+    glutPostRedisplay();
+}
+
+void mouseMotion(int x, int y)
+{
+    if (firstMouse)
+    {
+        lastMouseX = x;
+        lastMouseY = y;
+        firstMouse = false;
+    }
+
+    int deltaX = x - lastMouseX;
+    int deltaY = y - lastMouseY;
+
+    lastMouseX = x;
+    lastMouseY = y;
+
+    float sensitivity = 0.2f;
+
+    yawAngle += deltaX * sensitivity;
+    pitchAngle -= deltaY * sensitivity;
+
+    // Limit vertical camera rotation
+    if (pitchAngle > 89.0f)
+        pitchAngle = 89.0f;
+
+    if (pitchAngle < -89.0f)
+        pitchAngle = -89.0f;
+
+    glutPostRedisplay();
+}
+
+void init()
+{
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_COLOR_MATERIAL);
+
+    glClearColor(0.08f, 0.08f, 0.10f, 1.0f);
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+
+    gluPerspective(
+        60.0,
+        (float)windowWidth / (float)windowHeight,
+        0.1,
+        100.0
+    );
+
+    glMatrixMode(GL_MODELVIEW);
+}
+
+int main(int argc, char** argv)
+{
+    glutInit(&argc, argv);
+
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH);
+    glutInitWindowSize(windowWidth, windowHeight);
+    glutInitWindowPosition(100, 50);
+
+    glutCreateWindow("3D Game-Like Cube Traversal with Transparent First-Person Cube");
+
+    init();
+
+    glutDisplayFunc(display);
+    glutReshapeFunc(reshape);
+
+    glutKeyboardFunc(keyboard);
+    glutSpecialFunc(specialKey);
+
+    // Mouse movement for camera rotation
+    glutPassiveMotionFunc(mouseMotion);
+
+    glutMainLoop();
+
+    return 0;
+}

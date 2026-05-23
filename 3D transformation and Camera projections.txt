@@ -1,0 +1,99 @@
+#include <GL/glut.h>
+
+void display() {
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glLoadIdentity();
+
+    glPushMatrix();
+        glTranslatef(0.0f, 0.0f, -6.0f);
+        glRotated(45,0, 0, 1);
+        glColor3f(1.0f, 1.0f, 1.0f);   // white cube
+        glutWireCube(2.0);
+    glPopMatrix();
+
+   
+
+    glTranslatef(2.0f, 0.0f, -6.0f);
+    glColor3f(1.0f, 0.0f, 1.0f);
+    glutWireCube(2.0);
+
+    glutSwapBuffers();
+}
+
+
+void setupFrustum(int w, int h) {
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+
+    float aspect = (float)w / h;
+
+    // Define frustum manually
+    glFrustum(-aspect, aspect,   // left, right
+              -1.0, 1.0,         // bottom, top
+              1.0, 100.0);       // near, far
+
+    glMatrixMode(GL_MODELVIEW);
+}
+
+void setupPerspective(int w, int h) {
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+
+    float aspect = (float)w / h;
+
+    // fov, aspect, near, far
+    gluPerspective(60.0, aspect, 1.0, 100.0);
+
+    glMatrixMode(GL_MODELVIEW);
+}
+
+void setupOrthographic(int w, int h) {
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+
+    float aspect = (float)w / h;
+
+    // left, right, bottom, top, near, far
+    if (w >= h) {
+        glOrtho(-aspect, aspect,   // left, right
+                -1.0, 1.0,         // bottom, top
+                1.0, 100.0);    // near, far
+    } else {
+        glOrtho(-1.0, 1.0,
+                -1.0/aspect, 1.0/aspect,
+                1.0, 100.0);
+    }
+
+    glMatrixMode(GL_MODELVIEW);
+}
+
+void reshape(int w, int h) {
+    if (h == 0) h = 1;
+
+    glViewport(0, 0, w, h);
+
+    //setupPerspective(w, h);
+
+    setupFrustum(w, h);
+
+    //setupOrthographic(w, h);
+
+    glMatrixMode(GL_MODELVIEW);
+}
+
+
+int main(int argc, char** argv) {
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH);
+    glutInitWindowSize(600, 600);
+    glutCreateWindow("3D Cube");
+
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f); // black background
+    glEnable(GL_DEPTH_TEST);
+
+    glutDisplayFunc(display);
+    glutReshapeFunc(reshape);
+
+    glutMainLoop();
+    return 0;
+}

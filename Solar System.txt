@@ -1,0 +1,942 @@
+#include <GL/freeglut.h>
+#include <cmath>
+#include <vector>
+#include <string>
+#include <cstdlib>
+#include <algorithm>
+
+const float PI = 3.14159265358979323846f;
+
+struct Vec3 {
+    float x, y, z;
+};
+
+struct Color {
+    float r, g, b, a;
+};
+
+struct Body {
+    std::string name;
+    float radius;
+    float orbitRadius;
+    float orbitSpeed;
+    float rotationSpeed;
+    float startAngle;
+    Color color;
+    Color specular;
+    float shininess;
+    bool hasRing;
+    float ringInner;
+    float ringOuter;
+};
+
+struct Particle {
+    float angle;
+    float distance;
+    float height;
+    float speed;
+    float size;
+};
+
+int windowWidth = 1280;
+int windowHeight = 720;
+
+float simTime = 0.0f;
+float simSpeed = 1.0f;
+bool paused = false;
+
+bool showOrbits = true;
+bool showLabels = true;
+bool followMode = false;
+
+float cameraYaw = 45.0f;
+float cameraPitch = 25.0f;
+float cameraDistance = 95.0f;
+Vec3 cameraTarget = {0.0f, 0.0f, 0.0f};
+
+bool keyState[256] = {false};
+bool specialState[256] = {false};
+
+bool leftMouseDown = false;
+bool rightMouseDown = false;
+int lastMouseX = 0;
+int lastMouseY = 0;
+
+int selectedBody = 3; // Earth by default
+
+std::vector<Body> bodies;
+std::vector<Vec3> stars;
+std::vector<Particle> asteroids;
+
+float degToRad(float degree) {
+    return degree * PI / 180.0f;
+}
+
+float clampValue(float v, float minV, float maxV) {
+    return std::max(minV, std::min(v, maxV));
+}
+
+Vec3 add(Vec3 a, Vec3 b) {
+    return {a.x + b.x, a.y + b.y, a.z + b.z};
+}
+
+Vec3 sub(Vec3 a, Vec3 b) {
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+
+Vec3 mul(Vec3 a, float s) {
+    return {a.x * s, a.y * s, a.z * s};
+}
+
+void setMaterial(Color diffuse, Color specular, float shininess) {
+    GLfloat d[] = {diffuse.r, diffuse.g, diffuse.b, diffuse.a};
+    GLfloat s[] = {specular.r, specular.g, specular.b, specular.a};
+
+    glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE, d);
+    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, s);
+    glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, shininess);
+}
+
+void drawBitmapText3D(const std::string& text, float x, float y, float z) {
+    glDisable(GL_LIGHTING);
+    glColor3f(0.95f, 0.95f, 0.95f);
+
+    glRasterPos3f(x, y, z);
+
+    for (char c : text) {
+        glutBitmapCharacter(GLUT_BITMAP_HELVETICA_12, c);
+    }
+
+    glEnable(GL_LIGHTING);
+}
+
+void drawBitmapText2D(float x, float y, const std::string& text) {
+    glRasterPos2f(x, y);
+
+    for (char c : text) {
+        glutBitmapCharacter(GLUT_BITMAP_HELVETICA_12, c);
+    }
+}
+
+Vec3 getBodyPosition(int index) {
+    if (index <= 0) {
+        return {0.0f, 0.0f, 0.0f};
+    }
+
+    Body& b = bodies[index];
+
+    float angle = degToRad(simTime * b.orbitSpeed + b.startAngle);
+
+    float x = cos(angle) * b.orbitRadius;
+    float z = sin(angle) * b.orbitRadius;
+
+    return {x, 0.0f, z};
+}
+
+void generateStars() {
+    stars.clear();
+
+    for (int i = 0; i < 1400; i++) {
+        float theta = degToRad((float)(rand() % 360));
+        float phi = degToRad((float)(rand() % 180));
+        float r = 320.0f + (float)(rand() % 120);
+
+        Vec3 s;
+        s.x = r * sin(phi) * cos(theta);
+        s.y = r * cos(phi);
+        s.z = r * sin(phi) * sin(theta);
+
+        stars.push_back(s);
+    }
+}
+
+void generateAsteroids() {
+    asteroids.clear();
+
+    for (int i = 0; i < 700; i++) {
+        Particle p;
+
+        p.angle = (float)(rand() % 360);
+        p.distance = 26.0f + (float)(rand() % 900) / 100.0f;
+        p.height = ((float)(rand() % 100) / 100.0f - 0.5f) * 1.2f;
+        p.speed = 2.0f + (float)(rand() % 100) / 100.0f;
+        p.size = 1.0f + (float)(rand() % 100) / 120.0f;
+
+        asteroids.push_back(p);
+    }
+}
+
+void drawStars() {
+    glDisable(GL_LIGHTING);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+
+    glPointSize(1.4f);
+    glBegin(GL_POINTS);
+
+    for (size_t i = 0; i < stars.size(); i++) {
+        float brightness = 0.55f + (float)(i % 100) / 220.0f;
+        glColor3f(brightness, brightness, brightness);
+        glVertex3f(stars[i].x, stars[i].y, stars[i].z);
+    }
+
+    glEnd();
+
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_LIGHTING);
+}
+
+void drawOrbit(float radius) {
+    if (!showOrbits || radius <= 0.0f) {
+        return;
+    }
+
+    glDisable(GL_LIGHTING);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glColor4f(0.45f, 0.45f, 0.5f, 0.32f);
+
+    glBegin(GL_LINE_LOOP);
+
+    for (int i = 0; i < 240; i++) {
+        float angle = 2.0f * PI * i / 240.0f;
+        glVertex3f(cos(angle) * radius, 0.0f, sin(angle) * radius);
+    }
+
+    glEnd();
+
+    glDisable(GL_BLEND);
+    glEnable(GL_LIGHTING);
+}
+
+void drawFlatRing(float innerRadius, float outerRadius) {
+    glDisable(GL_LIGHTING);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glBegin(GL_TRIANGLE_STRIP);
+
+    for (int i = 0; i <= 240; i++) {
+        float angle = 2.0f * PI * i / 240.0f;
+
+        float x1 = cos(angle) * innerRadius;
+        float z1 = sin(angle) * innerRadius;
+
+        float x2 = cos(angle) * outerRadius;
+        float z2 = sin(angle) * outerRadius;
+
+        glColor4f(0.85f, 0.72f, 0.48f, 0.38f);
+        glVertex3f(x1, 0.0f, z1);
+
+        glColor4f(0.95f, 0.83f, 0.58f, 0.20f);
+        glVertex3f(x2, 0.0f, z2);
+    }
+
+    glEnd();
+
+    glDisable(GL_BLEND);
+    glEnable(GL_LIGHTING);
+}
+
+void drawSunGlow() {
+    glDisable(GL_LIGHTING);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    glDepthMask(GL_FALSE);
+
+    for (int i = 0; i < 4; i++) {
+        float radius = 6.5f + i * 2.4f;
+        float alpha = 0.12f / (i + 1);
+
+        glColor4f(1.0f, 0.62f, 0.08f, alpha);
+        glutSolidSphere(radius, 64, 32);
+    }
+
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glEnable(GL_LIGHTING);
+}
+
+void drawSun() {
+    glPushMatrix();
+
+    drawSunGlow();
+
+    setMaterial(
+        {1.0f, 0.62f, 0.05f, 1.0f},
+        {1.0f, 0.9f, 0.45f, 1.0f},
+        100.0f
+    );
+
+    glRotatef(simTime * 5.0f, 0.0f, 1.0f, 0.0f);
+    glutSolidSphere(bodies[0].radius, 80, 40);
+
+    if (showLabels) {
+        drawBitmapText3D("Sun", -1.2f, bodies[0].radius + 1.8f, 0.0f);
+    }
+
+    glPopMatrix();
+}
+
+void drawMoon(Vec3 parentPos, float parentRadius) {
+    float moonAngle = degToRad(simTime * 90.0f);
+
+    Vec3 moonPos;
+    moonPos.x = parentPos.x + cos(moonAngle) * (parentRadius + 2.0f);
+    moonPos.y = 0.25f * sin(moonAngle * 0.5f);
+    moonPos.z = parentPos.z + sin(moonAngle) * (parentRadius + 2.0f);
+
+    glPushMatrix();
+    glTranslatef(moonPos.x, moonPos.y, moonPos.z);
+
+    setMaterial(
+        {0.72f, 0.72f, 0.70f, 1.0f},
+        {0.25f, 0.25f, 0.25f, 1.0f},
+        25.0f
+    );
+
+    glutSolidSphere(0.24f, 24, 12);
+
+    if (showLabels) {
+        drawBitmapText3D("Moon", 0.0f, 0.55f, 0.0f);
+    }
+
+    glPopMatrix();
+
+    if (showOrbits) {
+        glDisable(GL_LIGHTING);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glColor4f(0.7f, 0.7f, 0.75f, 0.28f);
+
+        glBegin(GL_LINE_LOOP);
+
+        for (int i = 0; i < 100; i++) {
+            float a = 2.0f * PI * i / 100.0f;
+            glVertex3f(
+                parentPos.x + cos(a) * (parentRadius + 2.0f),
+                0.0f,
+                parentPos.z + sin(a) * (parentRadius + 2.0f)
+            );
+        }
+
+        glEnd();
+
+        glDisable(GL_BLEND);
+        glEnable(GL_LIGHTING);
+    }
+}
+
+void drawJupiterMoons(Vec3 parentPos, float parentRadius) {
+    for (int i = 0; i < 4; i++) {
+        float radius = parentRadius + 2.0f + i * 0.65f;
+        float angle = degToRad(simTime * (35.0f + i * 14.0f) + i * 70.0f);
+
+        Vec3 moonPos;
+        moonPos.x = parentPos.x + cos(angle) * radius;
+        moonPos.y = 0.2f * sin(angle);
+        moonPos.z = parentPos.z + sin(angle) * radius;
+
+        glPushMatrix();
+        glTranslatef(moonPos.x, moonPos.y, moonPos.z);
+
+        setMaterial(
+            {0.65f, 0.63f, 0.58f, 1.0f},
+            {0.2f, 0.2f, 0.2f, 1.0f},
+            12.0f
+        );
+
+        glutSolidSphere(0.16f, 18, 10);
+        glPopMatrix();
+    }
+}
+
+void drawPlanet(int index) {
+    Body& b = bodies[index];
+    Vec3 pos = getBodyPosition(index);
+
+    glPushMatrix();
+    glTranslatef(pos.x, pos.y, pos.z);
+
+    glRotatef(simTime * b.rotationSpeed, 0.0f, 1.0f, 0.0f);
+
+    setMaterial(b.color, b.specular, b.shininess);
+    glutSolidSphere(b.radius, 64, 32);
+
+    if (b.hasRing) {
+        glPushMatrix();
+        glRotatef(24.0f, 1.0f, 0.0f, 0.0f);
+        drawFlatRing(b.ringInner, b.ringOuter);
+        glPopMatrix();
+    }
+
+    if (showLabels) {
+        drawBitmapText3D(b.name, -b.radius, b.radius + 0.9f, 0.0f);
+    }
+
+    glPopMatrix();
+
+    if (b.name == "Earth") {
+        drawMoon(pos, b.radius);
+    }
+
+    if (b.name == "Jupiter") {
+        drawJupiterMoons(pos, b.radius);
+    }
+}
+
+void drawAsteroidBelt() {
+    glDisable(GL_LIGHTING);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glPointSize(2.0f);
+
+    glBegin(GL_POINTS);
+
+    for (const Particle& p : asteroids) {
+        float angle = degToRad(p.angle + simTime * p.speed);
+        float x = cos(angle) * p.distance;
+        float z = sin(angle) * p.distance;
+
+        glColor4f(0.72f, 0.66f, 0.55f, 0.75f);
+        glVertex3f(x, p.height, z);
+    }
+
+    glEnd();
+
+    glDisable(GL_BLEND);
+    glEnable(GL_LIGHTING);
+}
+
+void drawHUD() {
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+
+    gluOrtho2D(0, windowWidth, 0, windowHeight);
+
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+
+    glDisable(GL_LIGHTING);
+    glDisable(GL_DEPTH_TEST);
+
+    glColor3f(0.88f, 0.88f, 0.88f);
+
+    std::string status = paused ? "Paused" : "Running";
+    std::string follow = followMode ? "ON" : "OFF";
+
+    drawBitmapText2D(18, windowHeight - 28, "OpenGL FreeGLUT Solar System");
+    drawBitmapText2D(18, windowHeight - 48, "Status: " + status + "    Speed: " + std::to_string((int)(simSpeed * 100)) + "%    Follow: " + follow);
+    drawBitmapText2D(18, 62, "Mouse Left: Rotate camera    Mouse Right: Pan    Mouse Wheel: Zoom");
+    drawBitmapText2D(18, 42, "W/S/A/D: Move target    Q/E: Down/Up    Arrow Keys: Rotate    PgUp/PgDn: Zoom");
+    drawBitmapText2D(18, 22, "Space: Pause    +/-: Speed    O: Orbits    L: Labels    F: Follow selected    Tab: Select planet    R: Reset    Esc: Exit");
+
+    if (selectedBody >= 0 && selectedBody < (int)bodies.size()) {
+        drawBitmapText2D(windowWidth - 260, windowHeight - 28, "Selected: " + bodies[selectedBody].name);
+    }
+
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_LIGHTING);
+
+    glPopMatrix();
+
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+
+    glMatrixMode(GL_MODELVIEW);
+}
+
+void updateCameraMovement(float dt) {
+    float yawRad = degToRad(cameraYaw);
+
+    Vec3 forward = {-sin(yawRad), 0.0f, -cos(yawRad)};
+    Vec3 right = {cos(yawRad), 0.0f, -sin(yawRad)};
+
+    float moveSpeed = 18.0f * dt * (cameraDistance / 70.0f + 0.5f);
+
+    if (!followMode) {
+        if (keyState['w'] || keyState['W']) cameraTarget = add(cameraTarget, mul(forward, moveSpeed));
+        if (keyState['s'] || keyState['S']) cameraTarget = sub(cameraTarget, mul(forward, moveSpeed));
+        if (keyState['a'] || keyState['A']) cameraTarget = sub(cameraTarget, mul(right, moveSpeed));
+        if (keyState['d'] || keyState['D']) cameraTarget = add(cameraTarget, mul(right, moveSpeed));
+        if (keyState['q'] || keyState['Q']) cameraTarget.y -= moveSpeed;
+        if (keyState['e'] || keyState['E']) cameraTarget.y += moveSpeed;
+    }
+
+    if (specialState[GLUT_KEY_LEFT]) cameraYaw -= 60.0f * dt;
+    if (specialState[GLUT_KEY_RIGHT]) cameraYaw += 60.0f * dt;
+    if (specialState[GLUT_KEY_UP]) cameraPitch += 45.0f * dt;
+    if (specialState[GLUT_KEY_DOWN]) cameraPitch -= 45.0f * dt;
+    if (specialState[GLUT_KEY_PAGE_UP]) cameraDistance -= 35.0f * dt;
+    if (specialState[GLUT_KEY_PAGE_DOWN]) cameraDistance += 35.0f * dt;
+
+    cameraPitch = clampValue(cameraPitch, -82.0f, 82.0f);
+    cameraDistance = clampValue(cameraDistance, 12.0f, 260.0f);
+}
+
+void resetScene() {
+    simTime = 0.0f;
+    simSpeed = 1.0f;
+    paused = false;
+
+    cameraYaw = 45.0f;
+    cameraPitch = 25.0f;
+    cameraDistance = 95.0f;
+    cameraTarget = {0.0f, 0.0f, 0.0f};
+
+    followMode = false;
+    selectedBody = 3;
+    showOrbits = true;
+    showLabels = true;
+}
+
+void display() {
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+
+    float aspect = (float)windowWidth / (float)windowHeight;
+    gluPerspective(60.0f, aspect, 0.5f, 700.0f);
+
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    Vec3 target = cameraTarget;
+
+    if (followMode && selectedBody >= 0 && selectedBody < (int)bodies.size()) {
+        target = getBodyPosition(selectedBody);
+    }
+
+    float yawRad = degToRad(cameraYaw);
+    float pitchRad = degToRad(cameraPitch);
+
+    Vec3 cameraPos;
+    cameraPos.x = target.x + cameraDistance * cos(pitchRad) * sin(yawRad);
+    cameraPos.y = target.y + cameraDistance * sin(pitchRad);
+    cameraPos.z = target.z + cameraDistance * cos(pitchRad) * cos(yawRad);
+
+    gluLookAt(
+        cameraPos.x, cameraPos.y, cameraPos.z,
+        target.x, target.y, target.z,
+        0.0f, 1.0f, 0.0f
+    );
+
+    GLfloat lightPosition[] = {0.0f, 0.0f, 0.0f, 1.0f};
+    GLfloat lightDiffuse[] = {1.0f, 0.86f, 0.55f, 1.0f};
+    GLfloat lightSpecular[] = {1.0f, 0.92f, 0.7f, 1.0f};
+
+    glLightfv(GL_LIGHT0, GL_POSITION, lightPosition);
+    glLightfv(GL_LIGHT0, GL_DIFFUSE, lightDiffuse);
+    glLightfv(GL_LIGHT0, GL_SPECULAR, lightSpecular);
+
+    drawStars();
+
+    for (size_t i = 1; i < bodies.size(); i++) {
+        drawOrbit(bodies[i].orbitRadius);
+    }
+
+    drawAsteroidBelt();
+    drawSun();
+
+    for (size_t i = 1; i < bodies.size(); i++) {
+        drawPlanet((int)i);
+    }
+
+    drawHUD();
+
+    glutSwapBuffers();
+}
+
+void idle() {
+    static int previousTime = glutGet(GLUT_ELAPSED_TIME);
+
+    int currentTime = glutGet(GLUT_ELAPSED_TIME);
+    float dt = (currentTime - previousTime) / 1000.0f;
+    previousTime = currentTime;
+
+    dt = clampValue(dt, 0.0f, 0.05f);
+
+    if (!paused) {
+        simTime += dt * 12.0f * simSpeed;
+    }
+
+    updateCameraMovement(dt);
+
+    glutPostRedisplay();
+}
+
+void reshape(int w, int h) {
+    if (h == 0) h = 1;
+
+    windowWidth = w;
+    windowHeight = h;
+
+    glViewport(0, 0, w, h);
+}
+
+void keyboardDown(unsigned char key, int x, int y) {
+    keyState[key] = true;
+
+    switch (key) {
+        case 27:
+            exit(0);
+            break;
+
+        case ' ':
+            paused = !paused;
+            break;
+
+        case '+':
+        case '=':
+            simSpeed *= 1.25f;
+            simSpeed = clampValue(simSpeed, 0.05f, 20.0f);
+            break;
+
+        case '-':
+        case '_':
+            simSpeed /= 1.25f;
+            simSpeed = clampValue(simSpeed, 0.05f, 20.0f);
+            break;
+
+        case 'o':
+        case 'O':
+            showOrbits = !showOrbits;
+            break;
+
+        case 'l':
+        case 'L':
+            showLabels = !showLabels;
+            break;
+
+        case 'f':
+        case 'F':
+            followMode = !followMode;
+            break;
+
+        case 'r':
+        case 'R':
+            resetScene();
+            break;
+
+        case 9:
+            selectedBody++;
+            if (selectedBody >= (int)bodies.size()) {
+                selectedBody = 0;
+            }
+            break;
+
+        case '1':
+            selectedBody = 1;
+            followMode = true;
+            break;
+
+        case '2':
+            selectedBody = 2;
+            followMode = true;
+            break;
+
+        case '3':
+            selectedBody = 3;
+            followMode = true;
+            break;
+
+        case '4':
+            selectedBody = 4;
+            followMode = true;
+            break;
+
+        case '5':
+            selectedBody = 5;
+            followMode = true;
+            break;
+
+        case '6':
+            selectedBody = 6;
+            followMode = true;
+            break;
+
+        case '7':
+            selectedBody = 7;
+            followMode = true;
+            break;
+
+        case '8':
+            selectedBody = 8;
+            followMode = true;
+            break;
+    }
+}
+
+void keyboardUp(unsigned char key, int x, int y) {
+    keyState[key] = false;
+}
+
+void specialDown(int key, int x, int y) {
+    specialState[key] = true;
+}
+
+void specialUp(int key, int x, int y) {
+    specialState[key] = false;
+}
+
+void mouseButton(int button, int state, int x, int y) {
+    if (button == GLUT_LEFT_BUTTON) {
+        leftMouseDown = (state == GLUT_DOWN);
+    }
+
+    if (button == GLUT_RIGHT_BUTTON) {
+        rightMouseDown = (state == GLUT_DOWN);
+    }
+
+    if (button == 3 && state == GLUT_DOWN) {
+        cameraDistance *= 0.90f;
+    }
+
+    if (button == 4 && state == GLUT_DOWN) {
+        cameraDistance *= 1.10f;
+    }
+
+    cameraDistance = clampValue(cameraDistance, 12.0f, 260.0f);
+
+    lastMouseX = x;
+    lastMouseY = y;
+}
+
+void mouseWheel(int wheel, int direction, int x, int y) {
+    if (direction > 0) {
+        cameraDistance *= 0.90f;
+    } else {
+        cameraDistance *= 1.10f;
+    }
+
+    cameraDistance = clampValue(cameraDistance, 12.0f, 260.0f);
+}
+
+void mouseMotion(int x, int y) {
+    int dx = x - lastMouseX;
+    int dy = y - lastMouseY;
+
+    if (leftMouseDown) {
+        cameraYaw += dx * 0.35f;
+        cameraPitch += dy * 0.35f;
+        cameraPitch = clampValue(cameraPitch, -82.0f, 82.0f);
+    }
+
+    if (rightMouseDown && !followMode) {
+        float yawRad = degToRad(cameraYaw);
+
+        Vec3 right = {cos(yawRad), 0.0f, -sin(yawRad)};
+        Vec3 up = {0.0f, 1.0f, 0.0f};
+
+        float panSpeed = 0.04f * cameraDistance;
+
+        cameraTarget = sub(cameraTarget, mul(right, dx * panSpeed));
+        cameraTarget = add(cameraTarget, mul(up, dy * panSpeed));
+    }
+
+    lastMouseX = x;
+    lastMouseY = y;
+}
+
+void initBodies() {
+    bodies.clear();
+
+    bodies.push_back({
+        "Sun",
+        4.8f,
+        0.0f,
+        0.0f,
+        5.0f,
+        0.0f,
+        {1.0f, 0.58f, 0.05f, 1.0f},
+        {1.0f, 0.92f, 0.45f, 1.0f},
+        100.0f,
+        false,
+        0.0f,
+        0.0f
+    });
+
+    bodies.push_back({
+        "Mercury",
+        0.45f,
+        8.0f,
+        48.0f,
+        32.0f,
+        15.0f,
+        {0.55f, 0.52f, 0.48f, 1.0f},
+        {0.25f, 0.25f, 0.25f, 1.0f},
+        12.0f,
+        false,
+        0.0f,
+        0.0f
+    });
+
+    bodies.push_back({
+        "Venus",
+        0.78f,
+        12.0f,
+        34.0f,
+        18.0f,
+        60.0f,
+        {0.92f, 0.72f, 0.38f, 1.0f},
+        {0.55f, 0.45f, 0.30f, 1.0f},
+        24.0f,
+        false,
+        0.0f,
+        0.0f
+    });
+
+    bodies.push_back({
+        "Earth",
+        0.90f,
+        17.0f,
+        26.0f,
+        55.0f,
+        120.0f,
+        {0.18f, 0.42f, 0.95f, 1.0f},
+        {0.50f, 0.65f, 1.0f, 1.0f},
+        45.0f,
+        false,
+        0.0f,
+        0.0f
+    });
+
+    bodies.push_back({
+        "Mars",
+        0.65f,
+        22.0f,
+        20.0f,
+        42.0f,
+        210.0f,
+        {0.78f, 0.24f, 0.12f, 1.0f},
+        {0.35f, 0.18f, 0.12f, 1.0f},
+        20.0f,
+        false,
+        0.0f,
+        0.0f
+    });
+
+    bodies.push_back({
+        "Jupiter",
+        2.40f,
+        34.0f,
+        11.0f,
+        65.0f,
+        30.0f,
+        {0.86f, 0.62f, 0.38f, 1.0f},
+        {0.60f, 0.45f, 0.30f, 1.0f},
+        35.0f,
+        false,
+        0.0f,
+        0.0f
+    });
+
+    bodies.push_back({
+        "Saturn",
+        2.05f,
+        45.0f,
+        8.2f,
+        58.0f,
+        170.0f,
+        {0.86f, 0.73f, 0.48f, 1.0f},
+        {0.65f, 0.55f, 0.38f, 1.0f},
+        42.0f,
+        true,
+        2.55f,
+        4.15f
+    });
+
+    bodies.push_back({
+        "Uranus",
+        1.35f,
+        56.0f,
+        5.8f,
+        44.0f,
+        260.0f,
+        {0.46f, 0.86f, 0.90f, 1.0f},
+        {0.45f, 0.85f, 0.90f, 1.0f},
+        50.0f,
+        true,
+        1.65f,
+        2.35f
+    });
+
+    bodies.push_back({
+        "Neptune",
+        1.30f,
+        67.0f,
+        4.4f,
+        40.0f,
+        310.0f,
+        {0.18f, 0.26f, 0.90f, 1.0f},
+        {0.35f, 0.45f, 1.0f, 1.0f},
+        55.0f,
+        false,
+        0.0f,
+        0.0f
+    });
+}
+
+void initOpenGL() {
+    glClearColor(0.005f, 0.006f, 0.014f, 1.0f);
+
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+    glEnable(GL_NORMALIZE);
+    glEnable(GL_COLOR_MATERIAL);
+
+    glShadeModel(GL_SMOOTH);
+
+    GLfloat globalAmbient[] = {0.05f, 0.055f, 0.08f, 1.0f};
+    glLightModelfv(GL_LIGHT_MODEL_AMBIENT, globalAmbient);
+
+    GLfloat lightAmbient[] = {0.08f, 0.06f, 0.04f, 1.0f};
+    glLightfv(GL_LIGHT0, GL_AMBIENT, lightAmbient);
+
+    glEnable(GL_POINT_SMOOTH);
+    glHint(GL_POINT_SMOOTH_HINT, GL_NICEST);
+
+    //glEnable(GL_MULTISAMPLE);
+}
+
+int main(int argc, char** argv) {
+    srand(7);
+
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGBA | GLUT_DEPTH | GLUT_MULTISAMPLE);
+    glutInitWindowSize(windowWidth, windowHeight);
+    glutCreateWindow("Premium OpenGL FreeGLUT Solar System");
+
+    initOpenGL();
+    initBodies();
+    generateStars();
+    generateAsteroids();
+
+    glutDisplayFunc(display);
+    glutReshapeFunc(reshape);
+    glutIdleFunc(idle);
+
+    glutKeyboardFunc(keyboardDown);
+    glutKeyboardUpFunc(keyboardUp);
+
+    glutSpecialFunc(specialDown);
+    glutSpecialUpFunc(specialUp);
+
+    glutMouseFunc(mouseButton);
+    glutMouseWheelFunc(mouseWheel);
+    glutMotionFunc(mouseMotion);
+
+    glutMainLoop();
+
+    return 0;
+}

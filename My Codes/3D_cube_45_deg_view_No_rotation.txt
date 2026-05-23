@@ -1,0 +1,116 @@
+#include <iostream>
+#include <windows.h>
+
+#ifdef __APPLE__
+#include <OpenGL/OpenGL.h>
+#include <GLUT/glut.h>
+#else
+#include <GL/glut.h>
+#endif
+
+void initRendering() {
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_COLOR_MATERIAL);
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+    glEnable(GL_NORMALIZE);
+
+    glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+}
+
+// Resize handler
+void handleResize(int w, int h) {
+    glViewport(0, 0, w, h);
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+
+    gluPerspective(45.0, (double)w / (double)h, 1.0, 200.0);
+}
+
+// Draw cube
+void drawScene() {
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    // 📷 Fixed 45° camera view (NO rotation of object)
+    gluLookAt(
+        20.0, 20.0, 20.0,   // camera position
+        0.0, 0.0, 0.0,      // look at origin
+        0.0, 1.0, 0.0       // up direction
+    );
+
+    // Light position
+    GLfloat lightPos[] = {10.0f, 10.0f, 10.0f, 1.0f};
+    glLightfv(GL_LIGHT0, GL_POSITION, lightPos);
+
+    glColor3f(1.0f, 0.8f, 0.2f);
+
+    // ===== CUBE =====
+    glBegin(GL_QUADS);
+
+    // FRONT
+    glNormal3f(0, 0, 1);
+    glVertex3f(-5, -5, 5);
+    glVertex3f(5, -5, 5);
+    glVertex3f(5, 5, 5);
+    glVertex3f(-5, 5, 5);
+
+    // BACK
+    glNormal3f(0, 0, -1);
+    glVertex3f(-5, -5, -5);
+    glVertex3f(-5, 5, -5);
+    glVertex3f(5, 5, -5);
+    glVertex3f(5, -5, -5);
+
+    // LEFT
+    glNormal3f(-1, 0, 0);
+    glVertex3f(-5, -5, -5);
+    glVertex3f(-5, -5, 5);
+    glVertex3f(-5, 5, 5);
+    glVertex3f(-5, 5, -5);
+
+    // RIGHT
+    glNormal3f(1, 0, 0);
+    glVertex3f(5, -5, -5);
+    glVertex3f(5, 5, -5);
+    glVertex3f(5, 5, 5);
+    glVertex3f(5, -5, 5);
+
+    // TOP
+    glNormal3f(0, 1, 0);
+    glVertex3f(-5, 5, -5);
+    glVertex3f(-5, 5, 5);
+    glVertex3f(5, 5, 5);
+    glVertex3f(5, 5, -5);
+
+    // BOTTOM
+    glNormal3f(0, -1, 0);
+    glVertex3f(-5, -5, -5);
+    glVertex3f(5, -5, -5);
+    glVertex3f(5, -5, 5);
+    glVertex3f(-5, -5, 5);
+
+    glEnd();
+
+    glutSwapBuffers();
+}
+
+int main(int argc, char** argv) {
+
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH);
+    glutInitWindowSize(600, 600);
+
+    glutCreateWindow("Static 3D Cube (45° View)");
+
+    initRendering();
+
+    glutDisplayFunc(drawScene);
+    glutReshapeFunc(handleResize);
+
+    glutMainLoop();
+    return 0;
+}

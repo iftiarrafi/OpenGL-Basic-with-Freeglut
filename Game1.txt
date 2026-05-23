@@ -1,0 +1,1024 @@
+#include <GL/freeglut.h>
+#include <cmath>
+#include <vector>
+#include <string>
+#include <sstream>
+#include <iomanip>
+#include <cstdlib>
+#include <ctime>
+#include <algorithm>
+
+const float PI = 3.14159265358979323846f;
+
+struct Vec3 {
+    float x, y, z;
+};
+
+struct Crystal {
+    Vec3 pos;
+    bool collected;
+    float rotation;
+};
+
+struct Obstacle {
+    Vec3 center;
+    float sizeX, sizeY, sizeZ;
+    float moveAxis;      // 0 = x-axis, 1 = z-axis
+    float moveRange;
+    float speed;
+    float phase;
+};
+
+struct Decoration {
+    Vec3 pos;
+    float scale;
+};
+
+int winW = 1280;
+int winH = 720;
+
+bool keys[256] = {false};
+bool specialKeys[256] = {false};
+
+bool leftMouseDown = false;
+bool rightMouseDown = false;
+int lastMouseX = 0;
+int lastMouseY = 0;
+
+float arenaHalfSize = 32.0f;
+
+Vec3 playerPos = {0.0f, 0.0f, -25.0f};
+
+float playerYaw = 0.0f;
+float playerRadius = 0.75f;
+
+bool isJumping = false;
+float jumpVelocity = 0.0f;
+
+int lives = 3;
+int score = 0;
+int totalCrystals = 0;
+
+float gameTime = 0.0f;
+float globalTime = 0.0f;
+
+bool paused = false;
+bool gameWon = false;
+bool gameOver = false;
+
+int cameraMode = 0; // 0 = third person, 1 = top view, 2 = first person
+float cameraYawOffset = 0.0f;
+float cameraPitch = 22.0f;
+float cameraDistance = 15.0f;
+
+std::vector<Crystal> crystals;
+std::vector<Obstacle> obstacles;
+std::vector<Decoration> trees;
+
+float degToRad(float d) {
+    return d * PI / 180.0f;
+}
+
+float clampValue(float v, float lo, float hi) {
+    return std::max(lo, std::min(v, hi));
+}
+
+float distance2D(Vec3 a, Vec3 b) {
+    float dx = a.x - b.x;
+    float dz = a.z - b.z;
+    return std::sqrt(dx * dx + dz * dz);
+}
+
+void drawBitmapText2D(float x, float y, const std::string& text) {
+    glRasterPos2f(x, y);
+
+    for (char c : text) {
+        glutBitmapCharacter(GLUT_BITMAP_HELVETICA_12, c);
+    }
+}
+
+void drawBitmapText3D(const std::string& text, float x, float y, float z) {
+    glDisable(GL_LIGHTING);
+    glColor3f(1.0f, 1.0f, 1.0f);
+
+    glRasterPos3f(x, y, z);
+
+    for (char c : text) {
+        glutBitmapCharacter(GLUT_BITMAP_HELVETICA_12, c);
+    }
+
+    glEnable(GL_LIGHTING);
+}
+
+void drawCubeScaled(float sx, float sy, float sz) {
+    glPushMatrix();
+    glScalef(sx, sy, sz);
+    glutSolidCube(1.0);
+    glPopMatrix();
+}
+
+void drawCylinder(float radius, float height, int slices = 24) {
+    GLUquadric* q = gluNewQuadric();
+    gluQuadricNormals(q, GLU_SMOOTH);
+    gluCylinder(q, radius, radius, height, slices, 1);
+    gluDeleteQuadric(q);
+}
+
+void setMaterial(float r, float g, float b, float shininess = 35.0f) {
+    GLfloat diffuse[] = {r, g, b, 1.0f};
+    GLfloat specular[] = {0.45f, 0.45f, 0.45f, 1.0f};
+
+    glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE, diffuse);
+    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, specular);
+    glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, shininess);
+}
+
+void initLevel() {
+    crystals.clear();
+    obstacles.clear();
+    trees.clear();
+
+    std::vector<Vec3> crystalPositions = {
+        {-24, 0.7f, -20},
+        {-12, 0.7f, -18},
+        { 10, 0.7f, -21},
+        { 23, 0.7f, -15},
+        {-22, 0.7f,  -4},
+        { -5, 0.7f,  -2},
+        { 14, 0.7f,   2},
+        { 25, 0.7f,   8},
+        {-26, 0.7f,  16},
+        {-10, 0.7f,  20},
+        {  8, 0.7f,  18},
+        { 22, 0.7f,  25}
+    };
+
+    for (Vec3 p : crystalPositions) {
+        Crystal c;
+        c.pos = p;
+        c.collected = false;
+        c.rotation = 0.0f;
+        crystals.push_back(c);
+    }
+
+    totalCrystals = (int)crystals.size();
+
+    obstacles.push_back({{  0, 0.6f, -14}, 4.2f, 1.2f, 1.2f, 0, 17.0f, 1.4f, 0.0f});
+    obstacles.push_back({{-13, 0.6f,  -7}, 1.2f, 1.2f, 4.4f, 1, 15.0f, 1.1f, 2.0f});
+    obstacles.push_back({{ 15, 0.6f,  -2}, 4.0f, 1.2f, 1.2f, 0, 14.0f, 1.7f, 1.5f});
+    obstacles.push_back({{ -8, 0.6f,  10}, 1.2f, 1.2f, 4.0f, 1, 16.0f, 1.5f, 3.0f});
+    obstacles.push_back({{ 12, 0.6f,  16}, 4.0f, 1.2f, 1.2f, 0, 18.0f, 1.0f, 5.0f});
+    obstacles.push_back({{  0, 0.6f,  25}, 1.2f, 1.2f, 4.6f, 1, 15.0f, 1.8f, 4.0f});
+
+    for (int i = 0; i < 34; i++) {
+        float x = (i % 2 == 0) ? -38.0f : 38.0f;
+        float z = -30.0f + i * 2.0f;
+        trees.push_back({{x, 0.0f, z}, 0.9f + (i % 4) * 0.15f});
+    }
+
+    for (int i = 0; i < 22; i++) {
+        float z = (i % 2 == 0) ? -38.0f : 38.0f;
+        float x = -28.0f + i * 2.8f;
+        trees.push_back({{x, 0.0f, z}, 0.8f + (i % 3) * 0.2f});
+    }
+}
+
+void resetGame() {
+    playerPos = {0.0f, 0.0f, -25.0f};
+    playerYaw = 0.0f;
+
+    isJumping = false;
+    jumpVelocity = 0.0f;
+
+    lives = 3;
+    score = 0;
+    gameTime = 0.0f;
+    globalTime = 0.0f;
+
+    paused = false;
+    gameWon = false;
+    gameOver = false;
+
+    cameraMode = 0;
+    cameraYawOffset = 0.0f;
+    cameraPitch = 22.0f;
+    cameraDistance = 15.0f;
+
+    initLevel();
+}
+
+void respawnPlayer() {
+    playerPos = {0.0f, 0.0f, -25.0f};
+    isJumping = false;
+    jumpVelocity = 0.0f;
+}
+
+Vec3 getObstaclePosition(const Obstacle& o) {
+    Vec3 p = o.center;
+    float offset = std::sin(globalTime * o.speed + o.phase) * o.moveRange;
+
+    if (o.moveAxis == 0) {
+        p.x += offset;
+    } else {
+        p.z += offset;
+    }
+
+    return p;
+}
+
+bool checkAABBCollision(Vec3 p, float radius, Vec3 boxCenter, float sx, float sy, float sz) {
+    float closestX = clampValue(p.x, boxCenter.x - sx * 0.5f, boxCenter.x + sx * 0.5f);
+    float closestY = clampValue(p.y + 0.8f, boxCenter.y - sy * 0.5f, boxCenter.y + sy * 0.5f);
+    float closestZ = clampValue(p.z, boxCenter.z - sz * 0.5f, boxCenter.z + sz * 0.5f);
+
+    float dx = p.x - closestX;
+    float dy = (p.y + 0.8f) - closestY;
+    float dz = p.z - closestZ;
+
+    return (dx * dx + dy * dy + dz * dz) < radius * radius;
+}
+
+void drawFloor() {
+    setMaterial(0.10f, 0.13f, 0.16f, 20.0f);
+
+    glBegin(GL_QUADS);
+        glNormal3f(0, 1, 0);
+        glVertex3f(-arenaHalfSize, 0, -arenaHalfSize);
+        glVertex3f( arenaHalfSize, 0, -arenaHalfSize);
+        glVertex3f( arenaHalfSize, 0,  arenaHalfSize);
+        glVertex3f(-arenaHalfSize, 0,  arenaHalfSize);
+    glEnd();
+
+    glDisable(GL_LIGHTING);
+    glColor4f(0.2f, 0.55f, 0.95f, 0.35f);
+
+    glBegin(GL_LINES);
+    for (int i = -32; i <= 32; i += 4) {
+        glVertex3f((float)i, 0.025f, -arenaHalfSize);
+        glVertex3f((float)i, 0.025f,  arenaHalfSize);
+
+        glVertex3f(-arenaHalfSize, 0.025f, (float)i);
+        glVertex3f( arenaHalfSize, 0.025f, (float)i);
+    }
+    glEnd();
+
+    glEnable(GL_LIGHTING);
+}
+
+void drawWalls() {
+    setMaterial(0.16f, 0.19f, 0.24f, 25.0f);
+
+    float h = 3.2f;
+    float t = 0.8f;
+    float s = arenaHalfSize;
+
+    glPushMatrix();
+    glTranslatef(0, h * 0.5f, -s);
+    drawCubeScaled(s * 2.0f + t, h, t);
+    glPopMatrix();
+
+    glPushMatrix();
+    glTranslatef(0, h * 0.5f, s);
+    drawCubeScaled(s * 2.0f + t, h, t);
+    glPopMatrix();
+
+    glPushMatrix();
+    glTranslatef(-s, h * 0.5f, 0);
+    drawCubeScaled(t, h, s * 2.0f + t);
+    glPopMatrix();
+
+    glPushMatrix();
+    glTranslatef(s, h * 0.5f, 0);
+    drawCubeScaled(t, h, s * 2.0f + t);
+    glPopMatrix();
+
+    glDisable(GL_LIGHTING);
+    glColor4f(0.25f, 0.75f, 1.0f, 0.65f);
+
+    glBegin(GL_LINE_LOOP);
+        glVertex3f(-s, h + 0.05f, -s);
+        glVertex3f( s, h + 0.05f, -s);
+        glVertex3f( s, h + 0.05f,  s);
+        glVertex3f(-s, h + 0.05f,  s);
+    glEnd();
+
+    glEnable(GL_LIGHTING);
+}
+
+void drawTree(const Decoration& t) {
+    glPushMatrix();
+    glTranslatef(t.pos.x, 0.0f, t.pos.z);
+    glScalef(t.scale, t.scale, t.scale);
+
+    setMaterial(0.42f, 0.25f, 0.10f, 15.0f);
+
+    glPushMatrix();
+    glRotatef(-90, 1, 0, 0);
+    drawCylinder(0.18f, 1.8f, 16);
+    glPopMatrix();
+
+    setMaterial(0.08f, 0.45f, 0.18f, 18.0f);
+
+    glPushMatrix();
+    glTranslatef(0, 2.4f, 0);
+    glutSolidSphere(0.95, 18, 18);
+    glTranslatef(0, 0.65f, 0);
+    glutSolidSphere(0.65, 18, 18);
+    glPopMatrix();
+
+    glPopMatrix();
+}
+
+void drawDecorations() {
+    for (const auto& t : trees) {
+        drawTree(t);
+    }
+}
+
+void drawPlayer() {
+    glPushMatrix();
+
+    glTranslatef(playerPos.x, playerPos.y, playerPos.z);
+    glRotatef(playerYaw, 0, 1, 0);
+
+    setMaterial(0.08f, 0.42f, 1.0f, 75.0f);
+
+    glPushMatrix();
+    glTranslatef(0, 0.95f, 0);
+    drawCubeScaled(1.1f, 1.4f, 0.75f);
+    glPopMatrix();
+
+    setMaterial(0.95f, 0.95f, 1.0f, 90.0f);
+
+    glPushMatrix();
+    glTranslatef(0, 1.85f, 0);
+    glutSolidSphere(0.42, 24, 24);
+    glPopMatrix();
+
+    setMaterial(0.06f, 0.10f, 0.16f, 35.0f);
+
+    glPushMatrix();
+    glTranslatef(-0.72f, 0.95f, 0);
+    drawCubeScaled(0.25f, 1.0f, 0.25f);
+    glPopMatrix();
+
+    glPushMatrix();
+    glTranslatef(0.72f, 0.95f, 0);
+    drawCubeScaled(0.25f, 1.0f, 0.25f);
+    glPopMatrix();
+
+    glPushMatrix();
+    glTranslatef(-0.3f, 0.18f, 0);
+    drawCubeScaled(0.28f, 0.55f, 0.28f);
+    glPopMatrix();
+
+    glPushMatrix();
+    glTranslatef(0.3f, 0.18f, 0);
+    drawCubeScaled(0.28f, 0.55f, 0.28f);
+    glPopMatrix();
+
+    glDisable(GL_LIGHTING);
+    glColor3f(0.1f, 0.9f, 1.0f);
+
+    glPushMatrix();
+    glTranslatef(-0.16f, 1.92f, -0.35f);
+    glutSolidSphere(0.05, 10, 10);
+    glTranslatef(0.32f, 0.0f, 0.0f);
+    glutSolidSphere(0.05, 10, 10);
+    glPopMatrix();
+
+    glEnable(GL_LIGHTING);
+
+    glPopMatrix();
+}
+
+void drawCrystal(const Crystal& c) {
+    if (c.collected) return;
+
+    glPushMatrix();
+
+    glTranslatef(
+        c.pos.x,
+        c.pos.y + 0.25f * std::sin(globalTime * 3.0f),
+        c.pos.z
+    );
+
+    glRotatef(c.rotation, 0, 1, 0);
+    glScalef(0.9f, 0.9f, 0.9f);
+
+    setMaterial(0.0f, 0.9f, 1.0f, 100.0f);
+    glutSolidOctahedron();
+
+    glDisable(GL_LIGHTING);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+
+    glColor4f(0.0f, 0.8f, 1.0f, 0.20f);
+    glutSolidSphere(1.1, 18, 18);
+
+    glDisable(GL_BLEND);
+    glEnable(GL_LIGHTING);
+
+    glPopMatrix();
+}
+
+void drawCrystals() {
+    for (const auto& c : crystals) {
+        drawCrystal(c);
+    }
+}
+
+void drawObstacle(const Obstacle& o) {
+    Vec3 p = getObstaclePosition(o);
+
+    glPushMatrix();
+    glTranslatef(p.x, p.y, p.z);
+
+    setMaterial(0.95f, 0.18f, 0.12f, 55.0f);
+    drawCubeScaled(o.sizeX, o.sizeY, o.sizeZ);
+
+    glDisable(GL_LIGHTING);
+    glColor3f(1.0f, 0.9f, 0.1f);
+
+    glPushMatrix();
+    glTranslatef(0, o.sizeY * 0.52f, 0);
+    drawCubeScaled(o.sizeX * 0.75f, 0.04f, o.sizeZ * 0.75f);
+    glPopMatrix();
+
+    glEnable(GL_LIGHTING);
+
+    glPopMatrix();
+}
+
+void drawObstacles() {
+    for (const auto& o : obstacles) {
+        drawObstacle(o);
+    }
+}
+
+void drawPortal() {
+    if (score < totalCrystals) return;
+
+    Vec3 portalPos = {0.0f, 2.0f, 28.5f};
+
+    glPushMatrix();
+    glTranslatef(portalPos.x, portalPos.y, portalPos.z);
+    glRotatef(90, 1, 0, 0);
+    glRotatef(globalTime * 70.0f, 0, 0, 1);
+
+    setMaterial(0.65f, 0.05f, 1.0f, 100.0f);
+    glutSolidTorus(0.18, 1.45, 24, 64);
+
+    glDisable(GL_LIGHTING);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+
+    glColor4f(0.6f, 0.1f, 1.0f, 0.18f);
+    glutSolidSphere(1.7, 24, 24);
+
+    glDisable(GL_BLEND);
+    glEnable(GL_LIGHTING);
+
+    glPopMatrix();
+
+    drawBitmapText3D("EXIT PORTAL", -2.2f, 4.5f, 28.5f);
+}
+
+void drawLightPoles() {
+    for (int i = -24; i <= 24; i += 12) {
+        for (int side = 0; side < 2; side++) {
+            float x = (side == 0) ? -30.0f : 30.0f;
+            float z = (float)i;
+
+            glPushMatrix();
+            glTranslatef(x, 0, z);
+
+            setMaterial(0.18f, 0.18f, 0.20f, 25.0f);
+
+            glPushMatrix();
+            glRotatef(-90, 1, 0, 0);
+            drawCylinder(0.08f, 4.5f, 14);
+            glPopMatrix();
+
+            glPushMatrix();
+            glTranslatef(0, 4.6f, 0);
+
+            glDisable(GL_LIGHTING);
+            glColor3f(0.2f, 0.8f, 1.0f);
+            glutSolidSphere(0.18, 16, 16);
+
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            glColor4f(0.2f, 0.8f, 1.0f, 0.20f);
+            glutSolidSphere(0.75, 16, 16);
+            glDisable(GL_BLEND);
+
+            glEnable(GL_LIGHTING);
+
+            glPopMatrix();
+
+            glPopMatrix();
+        }
+    }
+}
+
+void setupLighting() {
+    GLfloat globalAmbient[] = {0.10f, 0.12f, 0.16f, 1.0f};
+    glLightModelfv(GL_LIGHT_MODEL_AMBIENT, globalAmbient);
+
+    GLfloat light0Pos[] = {0.0f, 25.0f, -20.0f, 1.0f};
+    GLfloat light0Diff[] = {0.85f, 0.90f, 1.0f, 1.0f};
+    GLfloat light0Spec[] = {1.0f, 1.0f, 1.0f, 1.0f};
+
+    glLightfv(GL_LIGHT0, GL_POSITION, light0Pos);
+    glLightfv(GL_LIGHT0, GL_DIFFUSE, light0Diff);
+    glLightfv(GL_LIGHT0, GL_SPECULAR, light0Spec);
+
+    GLfloat light1Pos[] = {0.0f, 8.0f, 0.0f, 1.0f};
+    GLfloat light1Diff[] = {0.0f, 0.55f, 1.0f, 1.0f};
+
+    glLightfv(GL_LIGHT1, GL_POSITION, light1Pos);
+    glLightfv(GL_LIGHT1, GL_DIFFUSE, light1Diff);
+    glLightfv(GL_LIGHT1, GL_SPECULAR, light1Diff);
+}
+
+void updateCamera() {
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    if (cameraMode == 0) {
+        float yaw = degToRad(playerYaw + cameraYawOffset);
+        float pitch = degToRad(cameraPitch);
+
+        float cx = playerPos.x + cameraDistance * std::cos(pitch) * std::sin(yaw);
+        float cy = playerPos.y + 3.0f + cameraDistance * std::sin(pitch);
+        float cz = playerPos.z + cameraDistance * std::cos(pitch) * std::cos(yaw);
+
+        gluLookAt(
+            cx, cy, cz,
+            playerPos.x, playerPos.y + 1.2f, playerPos.z,
+            0, 1, 0
+        );
+    }
+    else if (cameraMode == 1) {
+        gluLookAt(
+            playerPos.x, 48.0f, playerPos.z + 1.0f,
+            playerPos.x, 0.0f, playerPos.z,
+            0, 0, -1
+        );
+    }
+    else {
+        float yaw = degToRad(playerYaw);
+
+        float eyeX = playerPos.x;
+        float eyeY = playerPos.y + 1.55f;
+        float eyeZ = playerPos.z;
+
+        float lookX = eyeX + std::sin(yaw) * 12.0f;
+        float lookY = eyeY;
+        float lookZ = eyeZ - std::cos(yaw) * 12.0f;
+
+        gluLookAt(
+            eyeX, eyeY, eyeZ,
+            lookX, lookY, lookZ,
+            0, 1, 0
+        );
+    }
+}
+
+void drawHUD() {
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+
+    gluOrtho2D(0, winW, 0, winH);
+
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+
+    glDisable(GL_LIGHTING);
+    glDisable(GL_DEPTH_TEST);
+
+    glColor3f(1.0f, 1.0f, 1.0f);
+
+    std::ostringstream timer;
+    timer << std::fixed << std::setprecision(1) << gameTime;
+
+    std::string camName = "Third Person";
+    if (cameraMode == 1) camName = "Top View";
+    if (cameraMode == 2) camName = "First Person";
+
+    drawBitmapText2D(18, winH - 25, "Crystal Runner 3D - OpenGL FreeGLUT Game");
+
+    drawBitmapText2D(
+        18,
+        winH - 45,
+        "Crystals: " + std::to_string(score) + "/" + std::to_string(totalCrystals) +
+        "    Lives: " + std::to_string(lives) +
+        "    Time: " + timer.str() +
+        "    Camera: " + camName
+    );
+
+    drawBitmapText2D(
+        18,
+        68,
+        "W/S: forward/backward    A/D: move left/right    Left/Right Arrow: turn"
+    );
+
+    drawBitmapText2D(
+        18,
+        48,
+        "Space: jump    C: camera mode    P: pause    R: restart    Esc: exit"
+    );
+
+    drawBitmapText2D(
+        18,
+        28,
+        "Mouse Left: rotate camera    Mouse Right/Wheel: zoom    Goal: collect crystals and enter the portal."
+    );
+
+    if (paused && !gameWon && !gameOver) {
+        glColor3f(1.0f, 0.9f, 0.25f);
+        drawBitmapText2D(winW / 2 - 55, winH / 2, "PAUSED");
+    }
+
+    if (gameWon) {
+        glColor3f(0.1f, 1.0f, 0.45f);
+        drawBitmapText2D(winW / 2 - 90, winH / 2 + 15, "LEVEL COMPLETE");
+        drawBitmapText2D(winW / 2 - 135, winH / 2 - 10, "Press R to play again.");
+    }
+
+    if (gameOver) {
+        glColor3f(1.0f, 0.2f, 0.2f);
+        drawBitmapText2D(winW / 2 - 60, winH / 2 + 15, "GAME OVER");
+        drawBitmapText2D(winW / 2 - 135, winH / 2 - 10, "Press R to restart.");
+    }
+
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_LIGHTING);
+
+    glPopMatrix();
+
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+
+    glMatrixMode(GL_MODELVIEW);
+}
+
+void updatePlayer(float dt) {
+    if (gameWon || gameOver || paused) return;
+
+    float turnSpeed = 120.0f;
+    float moveSpeed = 9.0f;
+
+    // Turn the character using left/right arrow keys
+    if (specialKeys[GLUT_KEY_LEFT]) {
+        playerYaw += turnSpeed * dt;
+    }
+
+    if (specialKeys[GLUT_KEY_RIGHT]) {
+        playerYaw -= turnSpeed * dt;
+    }
+
+    // Convert current character direction to radians
+    float yaw = degToRad(playerYaw);
+
+    // Forward direction based on current facing direction
+    Vec3 forward = {
+        std::sin(yaw),
+        0.0f,
+        -std::cos(yaw)
+    };
+
+    // Right direction based on current facing direction
+    Vec3 right = {
+        std::cos(yaw),
+        0.0f,
+        std::sin(yaw)
+    };
+
+    float moveX = 0.0f;
+    float moveZ = 0.0f;
+
+    // W/S movement: forward/backward according to current facing direction
+    if (keys['w'] || keys['W']) {
+        moveX += forward.x;
+        moveZ += forward.z;
+    }
+
+    if (keys['s'] || keys['S']) {
+        moveX -= forward.x;
+        moveZ -= forward.z;
+    }
+
+    // A/D movement: left/right relative to current facing direction
+    if (keys['d'] || keys['D']) {
+        moveX += right.x;
+        moveZ += right.z;
+    }
+
+    if (keys['a'] || keys['A']) {
+        moveX -= right.x;
+        moveZ -= right.z;
+    }
+
+    // Normalize diagonal movement so diagonal speed is not faster
+    float length = std::sqrt(moveX * moveX + moveZ * moveZ);
+
+    if (length > 0.0f) {
+        moveX /= length;
+        moveZ /= length;
+
+        playerPos.x += moveX * moveSpeed * dt;
+        playerPos.z += moveZ * moveSpeed * dt;
+    }
+
+    // Keep player inside arena
+    playerPos.x = clampValue(playerPos.x, -arenaHalfSize + 1.2f, arenaHalfSize - 1.2f);
+    playerPos.z = clampValue(playerPos.z, -arenaHalfSize + 1.2f, arenaHalfSize - 1.2f);
+
+    // Jump
+    if (keys[' '] && !isJumping) {
+        isJumping = true;
+        jumpVelocity = 8.0f;
+    }
+
+    if (isJumping) {
+        playerPos.y += jumpVelocity * dt;
+        jumpVelocity -= 18.0f * dt;
+
+        if (playerPos.y <= 0.0f) {
+            playerPos.y = 0.0f;
+            isJumping = false;
+            jumpVelocity = 0.0f;
+        }
+    }
+}
+
+void updateCrystals(float dt) {
+    for (auto& c : crystals) {
+        c.rotation += 120.0f * dt;
+
+        if (c.rotation > 360.0f) {
+            c.rotation -= 360.0f;
+        }
+
+        if (!c.collected && distance2D(playerPos, c.pos) < 1.45f && playerPos.y < 2.0f) {
+            c.collected = true;
+            score++;
+        }
+    }
+}
+
+void updateObstacleCollisions() {
+    if (gameWon || gameOver || paused) return;
+
+    for (const auto& o : obstacles) {
+        Vec3 p = getObstaclePosition(o);
+
+        bool hit = checkAABBCollision(
+            playerPos,
+            playerRadius,
+            p,
+            o.sizeX,
+            o.sizeY,
+            o.sizeZ
+        );
+
+        if (hit && playerPos.y < 1.15f) {
+            lives--;
+
+            if (lives <= 0) {
+                gameOver = true;
+            } else {
+                respawnPlayer();
+            }
+
+            return;
+        }
+    }
+}
+
+void updatePortalCheck() {
+    if (score < totalCrystals || gameWon || gameOver) return;
+
+    Vec3 portalPos = {0.0f, 0.0f, 28.5f};
+
+    if (distance2D(playerPos, portalPos) < 2.2f) {
+        gameWon = true;
+    }
+}
+
+void updateGame(float dt) {
+    if (!paused && !gameWon && !gameOver) {
+        gameTime += dt;
+        globalTime += dt;
+    } else {
+        globalTime += dt * 0.35f;
+    }
+
+    updatePlayer(dt);
+    updateCrystals(dt);
+    updateObstacleCollisions();
+    updatePortalCheck();
+
+    if (specialKeys[GLUT_KEY_UP]) {
+        cameraPitch += 45.0f * dt;
+    }
+
+    if (specialKeys[GLUT_KEY_DOWN]) {
+        cameraPitch -= 45.0f * dt;
+    }
+
+    cameraPitch = clampValue(cameraPitch, -5.0f, 70.0f);
+}
+
+void display() {
+    glClearColor(0.02f, 0.025f, 0.045f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+
+    gluPerspective(60.0, (double)winW / (double)winH, 0.1, 500.0);
+
+    updateCamera();
+    setupLighting();
+
+    drawFloor();
+    drawWalls();
+    drawDecorations();
+    drawLightPoles();
+    drawCrystals();
+    drawObstacles();
+    drawPortal();
+    drawPlayer();
+    drawHUD();
+
+    glutSwapBuffers();
+}
+
+void idle() {
+    static int previousTime = glutGet(GLUT_ELAPSED_TIME);
+    int currentTime = glutGet(GLUT_ELAPSED_TIME);
+
+    float dt = (currentTime - previousTime) / 1000.0f;
+    previousTime = currentTime;
+
+    if (dt > 0.05f) {
+        dt = 0.05f;
+    }
+
+    updateGame(dt);
+
+    glutPostRedisplay();
+}
+
+void reshape(int w, int h) {
+    if (h == 0) h = 1;
+
+    winW = w;
+    winH = h;
+
+    glViewport(0, 0, w, h);
+}
+
+void keyboardDown(unsigned char key, int x, int y) {
+    keys[key] = true;
+
+    switch (key) {
+        case 27:
+            exit(0);
+            break;
+
+        case 'p':
+        case 'P':
+            if (!gameWon && !gameOver) {
+                paused = !paused;
+            }
+            break;
+
+        case 'c':
+        case 'C':
+            cameraMode = (cameraMode + 1) % 3;
+            break;
+
+        case 'r':
+        case 'R':
+            resetGame();
+            break;
+    }
+}
+
+void keyboardUp(unsigned char key, int x, int y) {
+    keys[key] = false;
+}
+
+void specialDown(int key, int x, int y) {
+    specialKeys[key] = true;
+}
+
+void specialUp(int key, int x, int y) {
+    specialKeys[key] = false;
+}
+
+void mouseButton(int button, int state, int x, int y) {
+    if (button == GLUT_LEFT_BUTTON) {
+        leftMouseDown = (state == GLUT_DOWN);
+    }
+
+    if (button == GLUT_RIGHT_BUTTON) {
+        rightMouseDown = (state == GLUT_DOWN);
+    }
+
+    if (button == 3 && state == GLUT_DOWN) {
+        cameraDistance -= 1.0f;
+        cameraDistance = clampValue(cameraDistance, 6.0f, 35.0f);
+    }
+
+    if (button == 4 && state == GLUT_DOWN) {
+        cameraDistance += 1.0f;
+        cameraDistance = clampValue(cameraDistance, 6.0f, 35.0f);
+    }
+
+    lastMouseX = x;
+    lastMouseY = y;
+}
+
+void mouseMotion(int x, int y) {
+    int dx = x - lastMouseX;
+    int dy = y - lastMouseY;
+
+    if (leftMouseDown) {
+        cameraYawOffset += dx * 0.35f;
+        cameraPitch += dy * 0.25f;
+        cameraPitch = clampValue(cameraPitch, -5.0f, 70.0f);
+    }
+
+    if (rightMouseDown) {
+        cameraDistance += dy * 0.05f;
+        cameraDistance = clampValue(cameraDistance, 6.0f, 35.0f);
+    }
+
+    lastMouseX = x;
+    lastMouseY = y;
+}
+
+void initOpenGL() {
+    glEnable(GL_DEPTH_TEST);
+
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+    glEnable(GL_LIGHT1);
+
+    glEnable(GL_NORMALIZE);
+    glEnable(GL_COLOR_MATERIAL);
+
+    glShadeModel(GL_SMOOTH);
+
+    glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    GLfloat fogColor[] = {0.02f, 0.025f, 0.045f, 1.0f};
+
+    glEnable(GL_FOG);
+    glFogfv(GL_FOG_COLOR, fogColor);
+    glFogf(GL_FOG_DENSITY, 0.012f);
+    glFogi(GL_FOG_MODE, GL_EXP2);
+
+    //glEnable(GL_MULTISAMPLE);
+}
+
+int main(int argc, char** argv) {
+    srand((unsigned int)time(nullptr));
+
+    glutInit(&argc, argv);
+
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGBA | GLUT_DEPTH);
+    glutInitWindowSize(winW, winH);
+
+    glutCreateWindow("Crystal Runner 3D - OpenGL FreeGLUT Game");
+
+    initOpenGL();
+    resetGame();
+
+    glutDisplayFunc(display);
+    glutReshapeFunc(reshape);
+    glutIdleFunc(idle);
+
+    glutKeyboardFunc(keyboardDown);
+    glutKeyboardUpFunc(keyboardUp);
+
+    glutSpecialFunc(specialDown);
+    glutSpecialUpFunc(specialUp);
+
+    glutMouseFunc(mouseButton);
+    glutMotionFunc(mouseMotion);
+
+    glutMainLoop();
+
+    return 0;
+}

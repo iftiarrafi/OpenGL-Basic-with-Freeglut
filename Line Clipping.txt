@@ -1,0 +1,145 @@
+#include <GL/glut.h>
+#include <iostream>
+
+using namespace std;
+
+// Clipping window boundaries
+float xminw = 100, yminw = 100, xmaxw = 300, ymaxw = 300;
+
+// Line endpoints
+float lx1 = 50, ly1 = 50, lx2 = 350, ly2 = 250;
+
+// Region codes
+const int INSIDE = 0; // 0000
+const int LEFT   = 1; // 0001
+const int RIGHT  = 2; // 0010
+const int BOTTOM = 4; // 0100
+const int TOP    = 8; // 1000
+
+int computeCode(float x, float y) {
+    int code = INSIDE;
+
+    if (x < xminw)
+        code |= LEFT;
+    else if (x > xmaxw)
+        code |= RIGHT;
+
+    if (y < yminw)
+        code |= BOTTOM;
+    else if (y > ymaxw)
+        code |= TOP;
+
+    return code;
+}
+
+bool cohenSutherlandClip(float &x1, float &y1, float &x2, float &y2) {
+    int code1 = computeCode(x1, y1);
+    int code2 = computeCode(x2, y2);
+    bool accept = false;
+
+    while (true) {
+        if ((code1 == 0) && (code2 == 0)) {
+            // Both points inside window
+            accept = true;
+            break;
+        } else if (code1 & code2) {
+            // Both points share an outside region (trival reject)
+            break;
+        } else {
+            // Some segment lies within the rectangle
+            int codeOut;
+            float x, y;
+
+            // At least one endpoint is outside the clip rectangle; pick it.
+            if (code1 != 0)
+                codeOut = code1;
+            else
+                codeOut = code2;
+
+            // Find intersection point using formulas:
+            // y = y1 + slope * (x - x1)
+            // x = x1 + (1 / slope) * (y - y1)
+            if (codeOut & TOP) {
+                x = x1 + (x2 - x1) * (ymaxw - y1) / (y2 - y1);
+                y = ymaxw;
+            } else if (codeOut & BOTTOM) {
+                x = x1 + (x2 - x1) * (yminw - y1) / (y2 - y1);
+                y = yminw;
+            } else if (codeOut & RIGHT) {
+                y = y1 + (y2 - y1) * (xmaxw - x1) / (x2 - x1);
+                x = xmaxw;
+            } else if (codeOut & LEFT) {
+                y = y1 + (y2 - y1) * (xminw - x1) / (x2 - x1);
+                x = xminw;
+            }
+
+            // Replace point outside window with intersection point
+            if (codeOut == code1) {
+                x1 = x;
+                y1 = y;
+                code1 = computeCode(x1, y1);
+            } else {
+                x2 = x;
+                y2 = y;
+                code2 = computeCode(x2, y2);
+            }
+        }
+    }
+    return accept;
+}
+
+void drawClippingWindow() {
+    glColor3f(1.0, 1.0, 1.0); // White window
+    glBegin(GL_LINE_LOOP);
+        glVertex2f(xminw, yminw);
+        glVertex2f(xmaxw, yminw);
+        glVertex2f(xmaxw, ymaxw);
+        glVertex2f(xminw, ymaxw);
+    glEnd();
+}
+
+void display() {
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    drawClippingWindow();
+
+    // Draw original line in red (for reference)
+    glColor3f(1.0, 0.0, 0.0);
+    glBegin(GL_LINES);
+        glVertex2f(50, 50);
+        glVertex2f(350, 250);
+    glEnd();
+
+    // Copy original points for clipping
+    float cx1 = lx1, cy1 = ly1, cx2 = lx2, cy2 = ly2;
+
+    // Draw clipped line in green
+    if (cohenSutherlandClip(cx1, cy1, cx2, cy2)) {
+        glLineWidth(2.0); // Make it thicker to see over the red line
+        glColor3f(0.0, 1.0, 0.0);
+        glBegin(GL_LINES);
+            glVertex2f(cx1, cy1);
+            glVertex2f(cx2, cy2);
+        glEnd();
+        glLineWidth(1.0);
+    }
+
+    glFlush();
+}
+
+void init() {
+    glClearColor(0.0, 0.0, 0.0, 1.0);
+    gluOrtho2D(0, 400, 0, 400);
+}
+
+int main(int argc, char** argv) {
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_SINGLE | GLUT_RGB);
+    glutInitWindowSize(500, 500);
+    glutInitWindowPosition(100, 100);
+    glutCreateWindow("Cohen-Sutherland Line Clipping Algorithm");
+    init();
+    glutDisplayFunc(display);
+    glutMainLoop();
+    return 0;
+}

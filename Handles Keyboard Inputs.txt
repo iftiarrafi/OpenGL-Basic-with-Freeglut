@@ -1,0 +1,82 @@
+#include <GL/glut.h>
+#include <iostream>
+
+// Display function (just clears screen)
+void display() {
+    glClear(GL_COLOR_BUFFER_BIT);
+    glFlush();
+}
+
+// Normal keyboard keys
+void keyboard(unsigned char key, int x, int y) {
+    switch (key) {
+        case 'a':
+            a += 10;
+            break;
+
+        case 'd':
+            a -= 10;
+            break;
+
+        case 'j':
+            std::cout << "Key J pressed\n";
+            break;
+
+        case 'l':
+            std::cout << "Key L pressed\n";
+            break;
+
+        case 27: // ESC key
+            std::cout << "Exit\n";
+            exit(0);
+            break;
+
+        default:
+            std::cout << "Other key pressed: " << key << std::endl;
+    }
+}
+
+// Special keys (arrow keys, function keys)
+void specialKeys(int key, int x, int y) {
+    switch (key) {
+        case GLUT_KEY_UP:
+            std::cout << "UP arrow pressed\n";
+            break;
+
+        case GLUT_KEY_DOWN:
+            std::cout << "DOWN arrow pressed\n";
+            break;
+
+        case GLUT_KEY_LEFT:
+            std::cout << "LEFT arrow pressed\n";
+            break;
+
+        case GLUT_KEY_RIGHT:
+            std::cout << "RIGHT arrow pressed\n";
+            break;
+
+        default:
+            std::cout << "Other special key pressed\n";
+    }
+}
+
+// Initialization
+void init() {
+    glClearColor(0.0, 0.0, 0.0, 1.0);
+}
+
+// Main function
+int main(int argc, char** argv) {
+    glutInit(&argc, argv);
+    glutInitWindowSize(500, 500);
+    glutCreateWindow("Keyboard Event Example");
+
+    init();
+
+    glutDisplayFunc(display);
+    glutKeyboardFunc(keyboard);     // Normal keys
+    glutSpecialFunc(specialKeys);   // Special keys (arrows)
+
+    glutMainLoop();
+    return 0;
+}

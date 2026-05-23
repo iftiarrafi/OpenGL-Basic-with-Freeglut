@@ -1,0 +1,62 @@
+#include <GL/glut.h>
+
+// Window size
+const int WIDTH = 600;
+const int HEIGHT = 600;
+
+void display() {
+    glMatrixMode(GL_MODELVIEW);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glLoadIdentity();
+
+    // Translate the rectangle
+    glTranslatef(1.0f, 0.f, 0.0f);
+
+    // Rotate by 45 degrees
+    glRotatef(45.0f, 0.0f, 0.0f, 1.0f);
+
+    // Scale the rectangle
+    glScalef(1.5f, 1.5f, 1.0f);
+
+    // Draw rectangle outline at the center
+    glColor3f(1.0f, 0.0f, 0.0f);  // Red color
+
+    glBegin(GL_LINE_LOOP);
+        glVertex2f(-2.0f, -2.0f);
+        glVertex2f( 2.0f, -2.0f);
+        glVertex2f( 2.0f,  2.0f);
+        glVertex2f(-2.0f,  2.0f);
+    glEnd();
+
+    glFlush();  // Important for single buffering
+}
+
+void resized(int w, int h)
+{
+    glViewport(0, 0, w, h);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(-5, 5, -5, 5);
+    //glMatrixMode(GL_MODELVIEW);
+}
+
+int main(int argc, char** argv) {
+    glutInit(&argc, argv);
+
+    // Single buffer
+    glutInitDisplayMode(GLUT_RGB | GLUT_SINGLE);
+
+    glutInitWindowSize(WIDTH, HEIGHT);
+    glutInitWindowPosition(100, 50);
+    glutCreateWindow("Rotated Rectangle");
+
+    glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+
+
+    glutDisplayFunc(display);
+    glutReshapeFunc(resized);
+
+    glutMainLoop();
+
+    return 0;
+}

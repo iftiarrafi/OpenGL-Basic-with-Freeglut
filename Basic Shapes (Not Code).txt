@@ -1,0 +1,31 @@
+Basic Shapes in OpenGL
+
+Cube
+glutSolidCube(2.0);
+
+Sphere
+glutSolidSphere(1.0, 20, 20);
+
+Cylinder
+glutSolidCylinder(1.0, 2.0, 20, 20);
+
+Cone
+glutSolidCone(1.0, 2.0, 20, 20);
+
+Torus
+glutSolidTorus(0.3, 1.0, 20, 20);
+
+Tetrahedron
+glutSolidTetrahedron();
+
+Octahedron
+glutSolidOctahedron();
+
+Dodecahedron
+glutSolidDodecahedron();
+
+Icosahedron
+glutSolidIcosahedron();
+
+Teapot
+glutSolidTeapot(1.0);
