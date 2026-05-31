@@ -1,0 +1,253 @@
+#include <iostream>
+#include <cmath>
+#include <string>
+
+#ifdef __APPLE__
+#include <OpenGL/OpenGL.h>
+#include <GLUT/glut.h>
+#else
+#include <GL/glut.h>
+#endif
+
+// Helicopter State
+float angle = 0.0f;
+float posX = 0.0f, posY = 0.0f, posZ = 0.0f;
+float moveSpeed = 1.0f;
+
+// Camera State
+float camRadius = 120.0f;
+float camYaw = 45.0f;
+float camPitch = 30.0f;
+
+void init() {
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+    glEnable(GL_COLOR_MATERIAL);
+    glEnable(GL_NORMALIZE);
+    glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+}
+
+// Function to render text on screen
+void renderText(int x, int y, std::string text) {
+    glDisable(GL_LIGHTING);
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    gluOrtho2D(0, 800, 0, 600);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+
+    glColor3f(1.0f, 1.0f, 1.0f); // White text
+    glRasterPos2i(x, y);
+    for (char c : text) {
+        glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, c);
+    }
+
+    glPopMatrix();
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glEnable(GL_LIGHTING);
+}
+
+float f_c_x=0;
+float f_c_y=0;
+float f_c_z=3.5;
+
+float b_c_x=0;
+float b_c_y=0;
+float b_c_z=-3.5;
+
+void drawHelicopter() {
+    glPushMatrix();
+        glTranslatef(posX, posY, posZ);
+
+        // BODY
+        glPushMatrix();
+            glColor3f(0.2f, 0.4f, 1.0f);
+            glutSolidCube(4.0f);
+        glPopMatrix();
+
+        // FRONT COCKPIT
+        glPushMatrix();
+            glTranslatef(f_c_x, f_c_y, f_c_z);
+            glColor3f(0.9f, 0.9f, 0.9f);
+            glutSolidSphere(2.2f, 20, 20);
+        glPopMatrix();
+
+        // BACK SECTION
+        glPushMatrix();
+            glTranslatef(b_c_x,b_c_y,b_c_z);
+            glColor3f(0.9f, 0.0f, 0.0f);
+            glutSolidCube(3.0f);
+        glPopMatrix();
+
+        // ROTORS
+        glPushMatrix();
+            glTranslatef(0, 2.2f, 0);
+            glRotatef(angle, 0, 1, 0);
+            glColor3f(1.0f, 1.0f, 1.0f);
+
+            glPushMatrix();
+                glScalef(10.0f, 0.1f, 0.5f);
+                glutSolidCube(1.0f);
+            glPopMatrix();
+
+            glPushMatrix();
+                glRotatef(90, 0, 1, 0);
+                glScalef(10.0f, 0.1f, 0.5f);
+                glutSolidCube(1.0f);
+            glPopMatrix();
+        glPopMatrix();
+    glPopMatrix();
+}
+
+void drawGrid() {
+    glDisable(GL_LIGHTING);
+    glBegin(GL_LINES);
+    glColor3f(0.3f, 0.3f, 0.3f);
+    for (int i = -100; i <= 100; i += 5) {
+        glVertex3f((float)i, -2.0f, -100.0f);
+        glVertex3f((float)i, -2.0f, 100.0f);
+        glVertex3f(-100.0f, -2.0f, (float)i);
+        glVertex3f(100.0f, -2.0f, (float)i);
+    }
+    glEnd();
+    glEnable(GL_LIGHTING);
+}
+
+void keyboard(unsigned char key, int x, int y) {
+    switch (key) {
+        case 'w': case 'W': if (posY > 0){
+            posZ += moveSpeed;
+            f_c_x = 0;
+            f_c_y = 0;
+            f_c_z = 3.5;
+
+            b_c_x=0;
+            b_c_y=0;
+            b_c_z=-3.5;
+
+        }
+        break;
+        case 's': case 'S': if (posY > 0) {
+            posZ -= moveSpeed;
+            f_c_x = 0;
+            f_c_y = 0;
+            f_c_z = -3.5;
+
+            b_c_x=0;
+            b_c_y=0;
+            b_c_z=3.5;
+        }
+        break;
+        case 'a': case 'A': if (posY > 0){
+            posX += moveSpeed;
+            f_c_x = 3.5;
+            f_c_y = 0;
+            f_c_z = 0;
+
+            b_c_x=-3.5;
+            b_c_y=0;
+            b_c_z=0;
+        }
+        break;
+        case 'd': case 'D': if (posY > 0){
+            posX -= moveSpeed;
+            f_c_x = -3.5;
+            f_c_y = 0;
+            f_c_z = 0;
+
+            b_c_x=3.5;
+            b_c_y=0;
+            b_c_z=0;
+
+        }
+        break;
+        case '+': case '=': camRadius -= 2.0f; break;
+        case '-': case '_': camRadius += 2.0f; break;
+        case 27: exit(0); break;
+    }
+    glutPostRedisplay();
+}
+
+void specialKeys(int key, int x, int y) {
+    int modifier = glutGetModifiers();
+    if (modifier == GLUT_ACTIVE_SHIFT) {
+        if (key == GLUT_KEY_UP) posY += moveSpeed;
+        else if (key == GLUT_KEY_DOWN) {
+            posY -= moveSpeed;
+            if (posY < 0.0f) posY = 0.0f;
+        }
+    } else {
+        if (key == GLUT_KEY_LEFT)  camYaw -= 5.0f;
+        if (key == GLUT_KEY_RIGHT) camYaw += 5.0f;
+        if (key == GLUT_KEY_UP)    camPitch += 5.0f;
+        if (key == GLUT_KEY_DOWN)  camPitch -= 5.0f;
+        if (camPitch > 89.0f) camPitch = 89.0f;
+        if (camPitch < -89.0f) camPitch = -89.0f;
+    }
+    glutPostRedisplay();
+}
+
+void display() {
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glLoadIdentity();
+
+    float camX = camRadius * cos(camPitch * 0.01745f) * sin(camYaw * 0.01745f);
+    float camY = camRadius * sin(camPitch * 0.01745f);
+    float camZ = camRadius * cos(camPitch * 0.01745f) * cos(camYaw * 0.01745f);
+
+    gluLookAt(camX, camY, camZ,  0, 0, 0,  0, 1, 0);
+
+    drawGrid();
+    drawHelicopter();
+
+    // Text
+    renderText(10, 570, "CONTROLS: W/A/S/D - Move | Shift+Up/Down - Altitude");
+    renderText(10, 545, "CAMERA: Arrows - Rotate | +/- - Zoom");
+
+    glutSwapBuffers();
+}
+
+void idle() {
+    if (posY > 0.0f) {
+        angle += 5.0f;
+        if (angle > 360) angle -= 360;
+    }
+    if (posX < -100) posX = 100;
+    if (posX > 100)  posX = -100;
+    if (posZ < -100) posZ = 100;
+    if (posZ > 100)  posZ = -100;
+
+    glutPostRedisplay();
+}
+
+void reshape(int w, int h) {
+    if (h == 0) h = 1;
+    glViewport(0, 0, w, h);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluPerspective(45.0, (double)w / h, 1.0, 500.0);
+    glMatrixMode(GL_MODELVIEW);
+}
+
+int main(int argc, char** argv) {
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH);
+    glutInitWindowSize(800, 600);
+    glutCreateWindow("Helicopter Simulation");
+
+    init();
+
+    glutDisplayFunc(display);
+    glutReshapeFunc(reshape);
+    glutIdleFunc(idle);
+    glutKeyboardFunc(keyboard);
+    glutSpecialFunc(specialKeys);
+
+    glutMainLoop();
+    return 0;
+}
